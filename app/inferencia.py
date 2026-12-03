@@ -50,6 +50,9 @@ DEVICE      = os.getenv("DEVICE", "cpu")
 # vazia. Opcional — se não for setado, esse envio fica desligado.
 URL_WEBHOOK_DEBUG      = os.getenv("URL_WEBHOOK_DEBUG", "")
 INTERVALO_WEBHOOK_DEBUG = _env_int("INTERVALO_WEBHOOK_DEBUG", 5)
+# Por padrão o frame vai cru para o painel (sem ROI nem caixas das detecções).
+# WEBHOOK_DEBUG_ANOTADO=1 volta a mandar com as marcações, para diagnóstico.
+WEBHOOK_DEBUG_ANOTADO  = os.getenv("WEBHOOK_DEBUG_ANOTADO", "0").strip().lower() in ("1", "true", "sim", "yes")
 
 _camera_raw = os.getenv("CAMERA_INDEX", "0")
 CAMERA_SOURCE = int(_camera_raw) if _camera_raw.isdigit() else _camera_raw
@@ -360,8 +363,8 @@ try:
             and ids_frame_atual
             and agora_ts - t_ultimo_webhook_debug >= INTERVALO_WEBHOOK_DEBUG
         ):
-            frame_anotado = desenhar_deteccoes(frame, detections)
-            ok_jpg, buffer = cv2.imencode(".jpg", frame_anotado)
+            frame_envio = desenhar_deteccoes(frame, detections) if WEBHOOK_DEBUG_ANOTADO else frame_original_limpo
+            ok_jpg, buffer = cv2.imencode(".jpg", frame_envio)
             if ok_jpg:
                 ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
                 # Descarta o frame pendente antigo (se o worker ainda não
