@@ -13,6 +13,8 @@
 # Uso (no Raspberry, dentro da pasta do projeto):
 #   sudo bash video/instalar_video.sh                 # instala go2rtc + filtro
 #   sudo bash video/instalar_video.sh <TOKEN_TUNEL>   # idem + túnel da Cloudflare
+#   sudo bash video/instalar_video.sh --pedir-token   # idem, pergunta o token sem mostrar
+#                                                     # (aceita a linha "cloudflared service install eyJ..." inteira)
 # Pode rodar de novo quando quiser (atualiza a configuração).
 # Passo a passo completo: video/LEIAME.md
 # =============================================================================
@@ -25,6 +27,15 @@ PORTA_FILTRO=1985
 DIR_CONF=/etc/britago-video
 USUARIO=britago-video
 TOKEN_TUNEL="${1:-${CLOUDFLARE_TUNNEL_TOKEN:-}}"
+
+if [ "$TOKEN_TUNEL" = "--pedir-token" ]; then
+  read -rsp "Cole o token do túnel (pode ser a linha 'cloudflared service install ...' inteira): " TOKEN_TUNEL </dev/tty
+  echo
+  TOKEN_TUNEL="${TOKEN_TUNEL//$'\r'/}"
+  TOKEN_TUNEL="${TOKEN_TUNEL%"${TOKEN_TUNEL##*[![:space:]]}"}"   # tira espaços do fim
+  TOKEN_TUNEL="${TOKEN_TUNEL##* }"                                  # fica só a última palavra: o token
+  if [[ "$TOKEN_TUNEL" != eyJ* ]]; then echo "❌ Isso não parece o token do túnel (ele começa com eyJ)."; exit 1; fi
+fi
 
 if [ "$(id -u)" -ne 0 ]; then echo "❌ Rode com sudo: sudo bash video/instalar_video.sh"; exit 1; fi
 
@@ -107,7 +118,6 @@ cat > "$DIR_CONF/Caddyfile" <<EOF
 {
 	admin off
 	auto_https off
-	persist_config off
 }
 
 :${PORTA_FILTRO} {

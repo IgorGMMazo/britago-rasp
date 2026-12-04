@@ -71,7 +71,16 @@ endereço, troque em **Configurar → Câmera → Vídeo ao vivo** no painel.
 ## 4. Instalar
 
 ```bash
-sudo bash video/instalar_video.sh <TOKEN_DO_TUNEL>
+sudo bash video/instalar_video.sh --pedir-token
+```
+
+Ele pede o token sem mostrar na tela (dá para colar a linha
+`cloudflared service install eyJ...` inteira) e não deixa o token no histórico.
+Do Windows, direto pelo Tailscale e sem aspas (o PowerShell 5.1 estraga aspas
+passadas ao `ssh`):
+
+```powershell
+ssh -t igormazo@100.95.232.2 sudo bash britago-rasp/video/instalar_video.sh --pedir-token
 ```
 
 No fim ele confere tudo e mostra ✅ ou ❌ em cada item:
