@@ -189,17 +189,19 @@ def worker_filtro_hashing():
             nome_crop = str(Path(PASTA_SAIDA) / f"pedra_id{track_id}_{ts}_crop.jpg")
             nome_full = str(Path(PASTA_SAIDA) / f"pedra_id{track_id}_{ts}_full.jpg")
             nome_meta = str(Path(PASTA_SAIDA) / f"pedra_id{track_id}_{ts}_meta.json")
-            cv2.imwrite(nome_crop, imagem_recortada)
-            cv2.imwrite(nome_full, frame_completo)
-            with open(nome_meta, "w", encoding="utf-8") as f:
-                json.dump(
+            # imagens primeiro; o meta.json (gatilho do envio) só aparece completo e por último
+            _gravar_jpg(nome_crop, imagem_recortada)
+            _gravar_jpg(nome_full, frame_completo)
+            _gravar_atomico(
+                nome_meta,
+                json.dumps(
                     {
                         "arquivo_crop": Path(nome_crop).name,
                         "arquivo_full": Path(nome_full).name,
                         "confianca": confianca,
-                    },
-                    f,
-                )
+                    }
+                ).encode("utf-8"),
+            )
 
             historico_hashes.append(hash_atual)
             if len(historico_hashes) > max_historico:
@@ -268,6 +270,23 @@ def desenhar_deteccoes(frame, detections):
         dx1, dy1, dx2, dy2 = map(int, detections.xyxy[i])
         cv2.rectangle(frame_desenhado, (dx1, dy1), (dx2, dy2), (0, 0, 255), 2)
     return frame_desenhado
+
+
+def _gravar_atomico(caminho, dados):
+    """Grava em .tmp, força para o cartão e só então renomeia: queda de energia não deixa arquivo pela metade."""
+    tmp = f"{caminho}.tmp"
+    with open(tmp, "wb") as f:
+        f.write(dados)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, caminho)
+
+
+def _gravar_jpg(caminho, imagem):
+    ok, buf = cv2.imencode(".jpg", imagem)
+    if not ok:
+        raise RuntimeError(f"falha ao codificar {caminho}")
+    _gravar_atomico(caminho, buf.tobytes())
 
 
 def salvar_frame_debug(frame, detections):

@@ -30,6 +30,15 @@ PID_INF=$!
 python3 app/webhook.py &
 PID_HOOK=$!
 
-trap "echo '🛑 Encerrando...'; kill $PID_INF $PID_HOOK 2>/dev/null; wait" INT TERM
+trap "echo '🛑 Encerrando...'; kill $PID_INF $PID_HOOK 2>/dev/null; wait; exit 0" INT TERM
 
-wait $PID_INF $PID_HOOK
+# Se qualquer um dos dois sair, derruba o outro e sai com erro para o systemd
+# (Restart=always) subir tudo de novo. Com um "wait" nos dois, o detector podia
+# morrer sozinho (ex.: câmera ainda ligando às 6 h) e o serviço seguia "ativo".
+set +e
+wait -n $PID_INF $PID_HOOK
+CODIGO=$?
+echo "⚠️  Um dos processos saiu (código $CODIGO). Encerrando o outro para o systemd reiniciar o serviço."
+kill $PID_INF $PID_HOOK 2>/dev/null
+wait
+exit 1

@@ -20,6 +20,11 @@ Assim, se o processo reiniciar (systemd, queda de energia etc.), ele não
 reenvia tudo de novo — o que já foi mandado não está mais na pasta
 monitorada. A pasta de enviados mantém no máximo ENVIADAS_MAX arquivos (os
 mais antigos são apagados), pra não encher o disco rodando indefinidamente.
+
+Um meta.json vazio ou ilegível (ou imagem com 0 byte), em geral sobra de queda
+de energia no meio da gravação, nunca vai poder ser enviado. Depois de
+IDADE_MIN_INVALIDO segundos ele e os arquivos com o mesmo prefixo vão para
+PASTA_INVALIDAS, para não travar a fila nem encher o log de erros.
 """
 
 import os
@@ -35,6 +40,8 @@ PASTA_ENVIADAS        = os.getenv("PASTA_ENVIADAS", "pedras_enviadas")
 ENVIADAS_MAX          = int(os.getenv("ENVIADAS_MAX", "300"))
 URL_WEBHOOK           = os.getenv("URL_WEBHOOK", "")
 INTERVALO_VERIFICACAO = int(os.getenv("INTERVALO_VERIFICACAO", "5"))
+PASTA_INVALIDAS       = os.getenv("PASTA_INVALIDAS", "pedras_invalidas")
+IDADE_MIN_INVALIDO    = int(os.getenv("IDADE_MIN_INVALIDO", "60"))
 
 if not URL_WEBHOOK:
     raise SystemExit(
@@ -44,6 +51,7 @@ if not URL_WEBHOOK:
 
 os.makedirs(CAMINHO_PASTA, exist_ok=True)
 os.makedirs(PASTA_ENVIADAS, exist_ok=True)
+os.makedirs(PASTA_INVALIDAS, exist_ok=True)
 
 
 def _mover_para_enviadas(caminho_arquivo, nome_arquivo):
@@ -57,6 +65,22 @@ def _limitar_enviadas():
         antigo.unlink(missing_ok=True)
 
 
+def _quarentena(caminho_meta, nome_meta, motivo):
+    """Tira da fila um meta.json que nunca vai poder ser enviado e os arquivos do mesmo prefixo."""
+    try:
+        idade = time.time() - os.path.getmtime(caminho_meta)
+    except FileNotFoundError:
+        return
+    if idade < IDADE_MIN_INVALIDO:
+        return  # pode estar sendo gravado agora; espera mais um pouco
+    prefixo = nome_meta[: -len("_meta.json")] if nome_meta.endswith("_meta.json") else Path(nome_meta).stem
+    movidos = 0
+    for p in Path(CAMINHO_PASTA).glob(f"{prefixo}_*"):
+        os.replace(p, Path(PASTA_INVALIDAS) / p.name)
+        movidos += 1
+    print(f"🗑️ [INVÁLIDO] {nome_meta}: {motivo}. {movidos} arquivo(s) movido(s) para {PASTA_INVALIDAS}/.", flush=True)
+
+
 def _base64_arquivo(caminho):
     with open(caminho, "rb") as f:
         return base64.b64encode(f.read()).decode("utf-8")
@@ -67,11 +91,20 @@ def enviar_para_n8n(caminho_meta, nome_meta):
     try:
         with open(caminho_meta, "r", encoding="utf-8") as f:
             meta = json.load(f)
-
         caminho_crop = pasta / meta["arquivo_crop"]
         caminho_full = pasta / meta["arquivo_full"]
+    except FileNotFoundError:
+        return False  # sumiu entre a listagem e a leitura
+    except (json.JSONDecodeError, UnicodeDecodeError, KeyError, TypeError) as e:
+        _quarentena(caminho_meta, nome_meta, f"meta.json ilegível ({e.__class__.__name__})")
+        return False
+
+    try:
         if not caminho_crop.exists() or not caminho_full.exists():
             # Ainda não terminaram de ser gravadas em disco; tenta de novo no próximo ciclo.
+            return False
+        if caminho_crop.stat().st_size == 0 or caminho_full.stat().st_size == 0:
+            _quarentena(caminho_meta, nome_meta, "imagem com 0 byte")
             return False
 
         payload = {
